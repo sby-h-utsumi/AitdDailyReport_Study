@@ -1,0 +1,216 @@
+@page "/"
+@page "/dailyreportinput/{Id:int?}"
+@using AitdDailyReport.Share
+@using AitdDailyReport.Client.Helpers
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject Radzen.NotificationService NotificationService
+@inject IJSRuntime JS
+
+@code {
+    [Parameter]
+    public int? Id { get; set; }
+    private DailyReport newReport = new() {
+        Date = new DateTime(DateTime.Today.Year, DateTime.Today.Month, DateTime.Today.Day, 0, 0, 0, DateTimeKind.Local),
+        WorkItems = new List<WorkItem> { new WorkItem() } // 最初から1つ作業項目を追加
+    };
+    private bool isEditMode => Id.HasValue;
+    private bool isLoaded = false;
+
+    // 作業コード一覧
+    private List<WorkCodeOption> workCodeOptions = new();
+    // 社員コード一覧
+    private List<EmployeeCodeOption> employeeCodeOptions = new();
+    // 製番一覧
+    private List<ProductCodeOption> ProductCodeOptions = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // 作業コード一覧をAPIから取得
+        workCodeOptions = await Http.GetFromJsonAsync<List<WorkCodeOption>>("api/WorkCodeOptions") ?? new();
+        // 社員コード一覧をAPIから取得
+        employeeCodeOptions = await Http.GetFromJsonAsync<List<EmployeeCodeOption>>("api/EmployeeCodeOptions") ?? new();
+        // 製番一覧をAPIから取得
+        ProductCodeOptions = await Http.GetFromJsonAsync<List<ProductCodeOption>>("api/ProductCodeOptions") ?? new();
+
+        if (isEditMode)
+        {
+            var report = await Http.GetFromJsonAsync<DailyReport>($"api/DailyReports/{Id}");
+            if (report != null)
+            {
+                report.Date = report.Date.ToLocalTime();
+                newReport = report;
+            }
+        }
+        isLoaded = true;
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        // 日付の時刻部分を00:00:00に統一
+        newReport.Date = new DateTime(newReport.Date.Year, newReport.Date.Month, newReport.Date.Day, 0, 0, 0, DateTimeKind.Local);
+        try
+        {
+            HttpResponseMessage? response = null;
+            if (isEditMode)
+            {
+                response = await Http.PutAsJsonAsync($"api/DailyReports/{newReport.Id}", newReport);
+            }
+            else
+            {
+                response = await Http.PostAsJsonAsync("api/DailyReports", newReport);
+            }
+
+            if (response != null && response.IsSuccessStatusCode)
+            {
+                NotificationService.Notify(new Radzen.NotificationMessage
+                {
+                    Severity = Radzen.NotificationSeverity.Success,
+                    Summary = "保存成功",
+                    Detail = "日報を保存しました。",
+                    Duration = 4000
+                });
+                Navigation.NavigateTo("/dailyreports");
+            }
+            else
+            {
+                NotificationService.Notify(new Radzen.NotificationMessage
+                {
+                    Severity = Radzen.NotificationSeverity.Error,
+                    Summary = "保存失敗",
+                    Detail = "日報の保存に失敗しました。",
+                    Duration = 4000
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(new Radzen.NotificationMessage
+            {
+                Severity = Radzen.NotificationSeverity.Error,
+                Summary = "エラー",
+                Detail = $"保存時にエラーが発生しました: {ex.Message}",
+                Duration = 4000
+            });
+        }
+    }
+
+    private void AddWorkItem()
+    {
+        newReport.WorkItems.Add(new WorkItem());
+    }
+
+    private void RemoveWorkItem(WorkItem item)
+    {
+        newReport.WorkItems.Remove(item);
+    }
+
+    void OpenSamplePdf()
+    {
+        // JavaScriptで新規タブを開く
+        JS.InvokeVoidAsync("window.open", "/ProductNumbersAndWorkCodes.pdf", "_blank");
+    }
+}
+
+@if (!isLoaded)
+{
+    <p>読み込み中...</p>
+}
+else
+{
+    <h3 Style="margin-left:10px;">@(isEditMode ? "日報編集" : "日報入力")</h3>
+    @if (!isEditMode)
+    {
+        <div style="display:flex;align-items:center;margin-bottom:10px;">
+            <RadzenButton Text="日報一覧" Click="@(() => NavigationHelper.GoToList(Navigation))" Icon="list" ButtonStyle="ButtonStyle.Primary" Style="margin-left:10px;" />
+            <RadzenButton Text="要望はこちら" Click="@(() => NavigationHelper.GoToRequests(Navigation))" Icon="list_alt" ButtonStyle="ButtonStyle.Base" Style="margin-left:10px;" />
+        </div>
+    }
+    <RadzenTemplateForm Data="@newReport" TItem="DailyReport" Submit="HandleValidSubmit">
+        <DataAnnotationsValidator />
+        <RadzenFieldset Text="基本情報">
+            <RadzenLabel Text="日付" />
+            <RadzenDatePicker @bind-Value="newReport.Date" Style="width:160px;" ShowTime="false" DateFormat="yyyy/MM/dd" Name="Date" />
+            <RadzenRequiredValidator Component="Date" Text="日付は必須です" Style="display:block" />
+            <RadzenLabel Text="社員コード" Style="margin-left:10px;" />
+            <RadzenDropDown @bind-Value="newReport.EmployeeCode"
+                            Data="@employeeCodeOptions"
+                            TextProperty="Display"
+                            ValueProperty="EmployeeCode"
+                            Placeholder="社員コード"
+                            Style="width:220px;"
+                            Name="EmployeeCode"
+                            AllowFiltering="true" />
+            <RadzenRequiredValidator Component="EmployeeCode" Text="社員コードは必須です" Style="display:block;margin-left:290px;" />
+        </RadzenFieldset>
+        <RadzenFieldset Text="作業項目">
+            @foreach (var item in newReport.WorkItems)
+            {
+                var workCodeName = $"WorkCode_{item.GetHashCode()}";
+                var workMinsName = $"WorkMins_{item.GetHashCode()}";
+                var productCodeName = $"ProductCode_{item.GetHashCode()}";
+                <div class="row mb-2">
+                    <div class="col-auto">
+                        <RadzenDropDown @bind-Value="item.ProductCode"
+                                        Data="@ProductCodeOptions"
+                                        TextProperty="Display"
+                                        ValueProperty="ProductCode"
+                                        Placeholder="製番"
+                                        Style="width:300px;"
+                                        Name="@productCodeName"
+                                        AllowFiltering="true" />
+                        <RadzenButton Icon="help_outline" Shade="Shade.Lighter" ButtonStyle="ButtonStyle.Info" Size="ButtonSize.Small" Style="margin-left:2px;" Click="@(() => OpenSamplePdf())" />
+                    </div>
+                    <div class="col-auto">
+                        <RadzenDropDown @bind-Value="item.WorkCode"
+                                        Data="@workCodeOptions"
+                                        TextProperty="Display"
+                                        ValueProperty="WorkCode"
+                                        Placeholder="作業コード"
+                                        Style="width:300px;margin-top:5px;"
+                                        Name="@workCodeName"
+                                        AllowFiltering="true" />
+                        <RadzenRequiredValidator Component="@workCodeName" Text="作業コードは必須です" Style="display:block" />
+                    </div>
+                    <div class="col-auto">
+                        <RadzenNumeric @bind-Value="item.WorkMins" Placeholder="作業分数" Style="width:300px;margin-top:5px;" Step="1" Format="0" Name="@workMinsName" />
+                        <RadzenRequiredValidator Component="@workMinsName" Text="作業分数は必須です" Style="display:block" />
+                    </div>
+                    <div class="col-auto align-self-center">
+                        @if (item.WorkMins.HasValue && item.WorkMins.Value > 0)
+                        {
+                            var hours = item.WorkMins.Value / 60;
+                            var mins = item.WorkMins.Value % 60;
+                            <span style="min-width:80px;display:inline-block;">(@($"{hours}時間{mins}分"))</span>
+                        }
+                    </div>
+                    <div class="col-auto">
+                        <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Style="margin-top:5px;margin-bottom:5px;" Click="@(() => RemoveWorkItem(item))" />
+                    </div>
+                </div>
+            }
+            <div class="mb-2" style="margin-top:5px;">
+                <b>合計作業時間：</b>
+                @{
+                    // nullや負値を除外し、long型で合計し、null安全にする
+                    var totalMins = newReport.WorkItems?.Where(x => x.WorkMins.HasValue && x.WorkMins.Value >= 0)
+                        .Select(x => (long)x.WorkMins!.Value)
+                        .DefaultIfEmpty(0)
+                        .Sum() ?? 0L;
+                    var totalHours = totalMins / 60;
+                    var totalRemainMins = totalMins % 60;
+                }
+                <span>@totalMins 分 (@totalHours 時間 @totalRemainMins 分)</span>
+            </div>
+            <RadzenButton Text="作業項目追加" Click="AddWorkItem" Icon="add" ButtonStyle="ButtonStyle.Info" Style="margin-top:5px;" />
+        </RadzenFieldset>
+        <div style="display:flex;align-items:center;margin-top:10px;">
+            <RadzenButton Text="保存" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Success" Style="margin-right:10px;margin-left:10px;" Icon="save" />
+            @if (isEditMode)
+            {
+                <RadzenButton Text="キャンセル" Click="@(() => NavigationHelper.GoToList(Navigation))" ButtonStyle="ButtonStyle.Secondary" />
+            }
+        </div>
+    </RadzenTemplateForm>
+    <RadzenNotification />
+}

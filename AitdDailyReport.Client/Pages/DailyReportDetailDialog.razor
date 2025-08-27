@@ -1,0 +1,93 @@
+@using AitdDailyReport.Share
+@inject HttpClient Http
+@inherits ComponentBase
+@code {
+    [Parameter]
+    public DailyReport? Report { get; set; }
+
+    private List<WorkCodeOption> workCodeOptions = new List<WorkCodeOption>();
+    private List<EmployeeCodeOption> employeeCodeOptions = new();
+    private List<ProductCodeOption> productCodeOptions = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        workCodeOptions = await Http.GetFromJsonAsync<List<WorkCodeOption>>("api/WorkCodeOptions") ?? new();
+        employeeCodeOptions = await Http.GetFromJsonAsync<List<EmployeeCodeOption>>("api/EmployeeCodeOptions") ?? new();
+        productCodeOptions = await Http.GetFromJsonAsync<List<ProductCodeOption>>("api/ProductCodeOptions") ?? new();
+    }
+
+    private string GetWorkCodeDisplay(string code)
+    {
+        var found = workCodeOptions.FirstOrDefault(x => x.WorkCode == code);
+        return found != null ? found.Display : code;
+    }
+    private string GetEmployeeDisplay(int? code)
+    {
+        if (!code.HasValue) return string.Empty;
+        var found = employeeCodeOptions.FirstOrDefault(x => x.EmployeeCode == code.Value);
+        return found != null ? found.Display : code.Value.ToString();
+    }
+    private string GetProductDisplay(string? code)
+    {
+        if (string.IsNullOrEmpty(code)) return string.Empty;
+        var found = productCodeOptions.FirstOrDefault(x => x.ProductCode == code);
+        return found != null ? found.Display : code;
+    }
+}
+
+@if (Report == null)
+{
+    <p>データがありません。</p>
+}
+else if (Report.WorkItems == null || Report.WorkItems.Count == 0)
+{
+    <p>作業項目がありません。</p>
+}
+else
+{
+    <div class="mb-2">
+        <b>日付：</b>@Report.Date.ToLocalTime().ToString("yyyy/MM/dd")
+        <span style="margin-left:20px;"><b>社員コード：</b>@GetEmployeeDisplay(Report.EmployeeCode)</span>
+        <span style="margin-left:20px;">
+            <b>総作業時間：</b>
+            @{
+                var totalMins = Report.WorkItems?.Where(x => x.WorkMins.HasValue && x.WorkMins.Value >= 0)
+                    .Select(x => (long)x.WorkMins!.Value)
+                    .DefaultIfEmpty(0)
+                    .Sum() ?? 0L;
+                var totalHours = totalMins / 60;
+                var totalRemainMins = totalMins % 60;
+            }
+            <span>@totalMins 分 (@totalHours 時間 @totalRemainMins 分)</span>
+        </span>
+    </div>
+    <RadzenDataGrid Data="@Report.WorkItems" TItem="WorkItem" ShowPagingSummary="false" AllowPaging="false" AllowSorting="false" AllowFiltering="false" Style="width:100%;">
+        <Columns>
+            <RadzenDataGridColumn TItem="WorkItem" Property="ProductCode" Title="製番">
+                <Template Context="item">
+                    @GetProductDisplay(item.ProductCode)
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="WorkItem" Property="WorkCode" Title="作業コード">
+                <Template Context="item">
+                    @GetWorkCodeDisplay(item.WorkCode)
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="WorkItem" Property="WorkMins" Title="作業時間">
+                <Template Context="item">
+                    @if (item.WorkMins.HasValue && item.WorkMins.Value >= 0)
+                    {
+                        var mins = item.WorkMins.Value;
+                        var hours = mins / 60;
+                        var remain = mins % 60;
+                        <span>@mins 分 (@hours 時間 @remain 分)</span>
+                    }
+                    else
+                    {
+                        <span>-</span>
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+}

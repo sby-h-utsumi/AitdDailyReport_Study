@@ -1,0 +1,6 @@
+@DailyReport.Server_HostAddress = http://localhost:5230
+
+GET {{DailyReport.Server_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

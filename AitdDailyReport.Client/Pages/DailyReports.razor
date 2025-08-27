@@ -1,0 +1,161 @@
+@page "/dailyreports"
+@using AitdDailyReport.Share
+@using AitdDailyReport.Client.Helpers
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject DialogService DialogService
+@inject IJSRuntime JS
+
+<h3 style="margin-left:10px;">日報一覧</h3>
+
+<div style="display:flex;align-items:center;margin-bottom:10px;">
+    <RadzenButton Text="日報入力" ButtonStyle="ButtonStyle.Primary" Click="@(() => NavigationHelper.GoToInput(Navigation))" Icon="note_add" Style="margin-left:10px;" />
+    <RadzenButton Text="要望はこちら" Click="@(() => NavigationHelper.GoToRequests(Navigation))" Icon="list_alt" ButtonStyle="ButtonStyle.Base" Style="margin-left:10px;" />
+</div>
+
+<RadzenFieldset Text="期間指定" Style="margin-bottom:10px;">
+    <RadzenLabel Text="開始日" />
+    <RadzenDatePicker @bind-Value="startDate" Style="width:140px;" DateFormat="yyyy/MM/dd" />
+    <RadzenLabel Text="終了日" Style="margin-left:10px;"/>
+    <RadzenDatePicker @bind-Value="endDate" Style="width:140px;" DateFormat="yyyy/MM/dd" />
+    <RadzenButton Text="CSV出力" ButtonStyle="ButtonStyle.Info" Click="ExportCsv" Icon="download" Style="margin-left:10px;" />
+</RadzenFieldset>
+
+<RadzenDataGrid Data="@reports" TItem="DailyReport" Count="@totalCount" LoadData="@LoadReportsPaged" AllowPaging="true" PageSize="10">
+    <Columns>
+        <RadzenDataGridColumn TItem="DailyReport" Property="Date" Title="日付">
+            <Template Context="report">@report.Date.ToLocalTime().ToString("yyyy/MM/dd")</Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="DailyReport" Property="EmployeeCode" Title="社員コード">
+            <Template Context="report">
+                @GetEmployeeDisplay(report.EmployeeCode)
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="DailyReport" Title="総作業時間">
+            <Template Context="report">
+                @if (report.WorkItems != null && report.WorkItems.Count > 0)
+                {
+                    if (report.WorkItems.Any(w => w.WorkMins == null || w.WorkMins < 0))
+                    {
+                        <span>-</span>
+                    }
+                    else
+                    {
+                        var totalMins = report.WorkItems
+                            .Where(w => w.WorkMins.HasValue && w.WorkMins.Value >= 0)
+                            .Select(w => (long)w.WorkMins!.Value)
+                            .DefaultIfEmpty(0)
+                            .Sum();
+                        var hours = totalMins / 60;
+                        var mins = totalMins % 60;
+                        <span>@totalMins 分 (@hours 時間 @mins 分)</span>
+                    }
+                }
+                else
+                {
+                    <span>-</span>
+                }
+            </Template>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="DailyReport" Title="操作">
+            <Template Context="report">
+                <RadzenButton Text="詳細" ButtonStyle="ButtonStyle.Info" Size="ButtonSize.Small" Click="@(() => ShowDetail(report))" Style="margin-right:5px;" />
+                <RadzenButton Text="編集" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small" Click="@(() => EditReport(report))" Style="margin-right:5px;" />
+                <RadzenButton Text="削除" ButtonStyle="ButtonStyle.Secondary" Size="ButtonSize.Small" Click="@(() => DeleteReport(report))" />
+            </Template>
+        </RadzenDataGridColumn>
+    </Columns>
+</RadzenDataGrid>
+
+@if (reports == null)
+{
+    <p>読み込み中...</p>
+}
+else if (reports.Count == 0)
+{
+    <p>日報がありません。</p>
+}
+
+@code {
+    private List<DailyReport> reports = new();
+    private int totalCount = 0;
+    private DateTime? startDate = DateTime.Today.AddDays(-7);
+    private DateTime? endDate = DateTime.Today.AddDays(-1);
+    private List<EmployeeCodeOption> employeeCodeOptions = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadReportsPaged(new Radzen.LoadDataArgs { Skip = 0, Top = 10 });
+        employeeCodeOptions = await Http.GetFromJsonAsync<List<EmployeeCodeOption>>("api/EmployeeCodeOptions") ?? new();
+    }
+
+    private async Task LoadReportsPaged(Radzen.LoadDataArgs args)
+    {
+        int skip = args.Skip ?? 0;
+        int top = args.Top ?? 10;
+        int page = (skip / top) + 1;
+        int pageSize = top;
+        // API例: api/DailyReports/paged?page=1&pageSize=10
+        var url = $"api/DailyReports/paged?page={page}&pageSize={pageSize}";
+        var result = await Http.GetFromJsonAsync<PagedResult<DailyReport>>(url);
+        reports = result?.Items ?? new List<DailyReport>();
+        totalCount = result?.TotalCount ?? 0;
+        StateHasChanged();
+    }
+
+    async Task ShowDetail(DailyReport report)
+    {
+        await DialogService.OpenAsync<DailyReportDetailDialog>(
+    "作業内容詳細",
+    new Dictionary<string, object> { { "Report", report } },
+    new DialogOptions()
+    {
+        Width = "800px",
+        Height = "auto",
+        CloseDialogOnOverlayClick = true
+    }
+);
+    }
+
+    void EditReport(DailyReport report)
+    {
+        Navigation.NavigateTo($"/dailyreportinput/{report.Id}");
+    }
+
+    async Task DeleteReport(DailyReport report)
+    {
+        if ((await DialogService.Confirm($"日報（{report.Date.ToLocalTime():yyyy/MM/dd}・{report.EmployeeCode}）を削除しますか？", "確認")) == true)
+        {
+            var response = await Http.DeleteAsync($"api/DailyReports/{report.Id}");
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadReportsPaged(new Radzen.LoadDataArgs { Skip = 0, Top = 10 });
+            }
+        }
+    }
+
+    private async Task ExportCsv()
+    {
+        if (startDate == null || endDate == null) return;
+        var url = $"api/DailyReports/csv?start={startDate:yyyy-MM-dd}&end={endDate:yyyy-MM-dd}";
+        var fileName = $"dailyreports_{startDate:yyyyMMdd}_{endDate:yyyyMMdd}.csv";
+        using var stream = await Http.GetStreamAsync(url);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        var bytes = ms.ToArray();
+        await JS.InvokeVoidAsync("downloadFile", fileName, "text/csv", bytes);
+    }
+
+    private string GetEmployeeDisplay(int? code)
+    {
+        if (!code.HasValue) return string.Empty;
+        var found = employeeCodeOptions.FirstOrDefault(x => x.EmployeeCode == code.Value);
+        return found != null ? found.Display : code.Value.ToString();
+    }
+
+    public class PagedResult<T>
+    {
+        public List<T> Items { get; set; } = new();
+        public int TotalCount { get; set; }
+    }
+}

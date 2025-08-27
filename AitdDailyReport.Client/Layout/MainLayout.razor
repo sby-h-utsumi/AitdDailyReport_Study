@@ -1,0 +1,23 @@
+@inherits LayoutComponentBase
+
+<HeadContent>
+    <RadzenTheme Theme="material" />
+    <link href="css/site.css" rel="stylesheet" />
+</HeadContent>
+
+<div class="container mt-4">
+    @Body
+</div>
+
+<footer class="footer-version text-center text-muted" style="font-size:small;">
+    バージョン: @version
+</footer>
+
+@code {
+    private string? version;
+    protected override void OnInitialized()
+    {
+        var v = typeof(MainLayout).Assembly.GetName().Version;
+        version = v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : null;
+    }
+}

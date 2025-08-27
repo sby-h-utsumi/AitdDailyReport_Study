@@ -1,0 +1,150 @@
+@page "/requests"
+@using AitdDailyReport.Share
+@using AitdDailyReport.Client.Helpers
+@inject HttpClient Http
+@inject Radzen.NotificationService NotificationService
+@inject NavigationManager Navigation
+
+<h3 style="margin-left:10px;">アプリケーションへの要望</h3>
+
+<div style="display:flex;align-items:center;margin-bottom:10px;">
+    <RadzenButton Text="日報入力" ButtonStyle="ButtonStyle.Primary" Click="@(() => NavigationHelper.GoToInput(Navigation))" Icon="note_add" Style="margin-left:10px;" />
+    <RadzenButton Text="日報一覧" Click="@(() => NavigationHelper.GoToList(Navigation))" Icon="list" ButtonStyle="ButtonStyle.Primary" Style="margin-left:10px;" />
+</div>
+
+<div class="mb-3" style="margin-bottom:10px;">
+    <RadzenLabel Text="社員コード" Style="margin-left:10px;" />
+    <RadzenDropDown @bind-Value="employeeCode"
+                    Data="@employeeCodeOptions"
+                    TextProperty="Display"
+                    ValueProperty="EmployeeCode"
+                    Placeholder="社員コード"
+                    Style="width:220px;"
+                    Name="EmployeeCode"
+                    AllowFiltering="true" />
+    <RadzenLabel Text="要望内容" Style="margin-left:10px;" />
+    <RadzenTextArea @bind-Value="requestText" Style="width:300px;min-height:60px;" />
+    <RadzenButton Text="追加" Click="AddRequest" Style="margin-left:10px;" ButtonStyle="ButtonStyle.Info" />
+</div>
+
+<RadzenDataGrid Data="@pagedRequests" TItem="Request" ShowPagingSummary="true" AllowPaging="true" PageSize="10" AllowSorting="false" AllowFiltering="false" Style="width:100%;" EditMode="DataGridEditMode.Single" @ref="requestsGrid" PagerHorizontalAlign="HorizontalAlign.Left">
+    <Columns>
+        <RadzenDataGridColumn TItem="Request" Property="Id" Title="ID" Width="80px" />
+        <RadzenDataGridColumn TItem="Request" Property="EmployeeCode" Title="社員コード" Width="180px">
+            <Template Context="request">
+                @GetEmployeeDisplay(request.EmployeeCode)
+            </Template>
+            <EditTemplate Context="request">
+                <RadzenNumeric @bind-Value="request.EmployeeCode" Style="width:100px;" Step="1" Format="0" />
+            </EditTemplate>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="Request" Property="RequestText" Title="要望内容">
+            <Template Context="request">
+                <div style="white-space:pre-wrap;word-break:break-all;max-width:100%;">@request.RequestText</div>
+            </Template>
+            <EditTemplate Context="request">
+                <RadzenTextArea @bind-Value="request.RequestText" Style="width:100%;min-height:60px;" />
+            </EditTemplate>
+        </RadzenDataGridColumn>
+        <RadzenDataGridColumn TItem="Request" Title="操作" Width="160px">
+            <Template Context="request">
+                <RadzenButton Icon="edit" ButtonStyle="ButtonStyle.Primary" Size="ButtonSize.Small" Click="@(() => EditRow(request))" Disabled="@(requestsGrid?.IsRowInEditMode(request) == true)" Style="margin-right:5px;" />
+                <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Click="@(() => DeleteRequest(request))" Style="margin-right:5px;" />
+                <RadzenButton Icon="save" ButtonStyle="ButtonStyle.Success" Size="ButtonSize.Small" Click="@(() => SaveRow(request))" Disabled="@(requestsGrid?.IsRowInEditMode(request) != true)" Style="margin-right:5px;" />
+                <RadzenButton Icon="cancel" ButtonStyle="ButtonStyle.Secondary" Size="ButtonSize.Small" Click="@(() => CancelEdit(request))" Disabled="@(requestsGrid?.IsRowInEditMode(request) != true)" />
+            </Template>
+        </RadzenDataGridColumn>
+    </Columns>
+</RadzenDataGrid>
+
+@code {
+    private int? employeeCode;
+    private string requestText = string.Empty;
+    private List<Request> requests = new();
+    private RadzenDataGrid<Request>? requestsGrid;
+    private string? originalRequestText;
+    private List<EmployeeCodeOption> employeeCodeOptions = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        employeeCodeOptions = await Http.GetFromJsonAsync<List<EmployeeCodeOption>>("api/EmployeeCodeOptions") ?? new();
+        await LoadRequests();
+    }
+
+    private async Task LoadRequests()
+    {
+        requests = await Http.GetFromJsonAsync<List<Request>>("api/Requests") ?? new();
+    }
+
+    private async Task AddRequest()
+    {
+        if (employeeCode > 0 && !string.IsNullOrWhiteSpace(requestText))
+        {
+            var req = new Request { EmployeeCode = employeeCode, RequestText = requestText };
+            var response = await Http.PostAsJsonAsync("api/Requests", req);
+            if (response.IsSuccessStatusCode)
+            {
+                NotificationService.Notify(new Radzen.NotificationMessage { Severity = Radzen.NotificationSeverity.Success, Summary = "追加", Detail = "要望を追加しました。", Duration = 3000 });
+                requestText = string.Empty;
+                await LoadRequests();
+            }
+            else
+            {
+                NotificationService.Notify(new Radzen.NotificationMessage { Severity = Radzen.NotificationSeverity.Error, Summary = "エラー", Detail = "追加に失敗しました。", Duration = 3000 });
+            }
+        }
+    }
+
+    void EditRow(Request request)
+    {
+        originalRequestText = request.RequestText;
+        requestsGrid?.EditRow(request);
+    }
+
+    async Task SaveRow(Request request)
+    {
+        var response = await Http.PutAsJsonAsync($"api/Requests/{request.Id}", request);
+        if (response.IsSuccessStatusCode)
+        {
+            NotificationService.Notify(new Radzen.NotificationMessage { Severity = Radzen.NotificationSeverity.Success, Summary = "更新", Detail = "要望を更新しました。", Duration = 3000 });
+            requestsGrid?.CancelEditRow(request);
+            await LoadRequests();
+        }
+        else
+        {
+            NotificationService.Notify(new Radzen.NotificationMessage { Severity = Radzen.NotificationSeverity.Error, Summary = "エラー", Detail = "更新に失敗しました。", Duration = 3000 });
+        }
+    }
+
+    void CancelEdit(Request request)
+    {
+        if (originalRequestText != null)
+        {
+            request.RequestText = originalRequestText;
+        }
+        requestsGrid?.CancelEditRow(request);
+    }
+
+    async Task DeleteRequest(Request request)
+    {
+        var response = await Http.DeleteAsync($"api/Requests/{request.Id}");
+        if (response.IsSuccessStatusCode)
+        {
+            NotificationService.Notify(new Radzen.NotificationMessage { Severity = Radzen.NotificationSeverity.Success, Summary = "削除", Detail = "要望を削除しました。", Duration = 3000 });
+            await LoadRequests();
+        }
+        else
+        {
+            NotificationService.Notify(new Radzen.NotificationMessage { Severity = Radzen.NotificationSeverity.Error, Summary = "エラー", Detail = "削除に失敗しました。", Duration = 3000 });
+        }
+    }
+
+    private List<Request> pagedRequests => requests;
+
+    private string GetEmployeeDisplay(int? code)
+    {
+        if (!code.HasValue) return string.Empty;
+        var found = employeeCodeOptions.FirstOrDefault(x => x.EmployeeCode == code.Value);
+        return found != null ? found.Display : code.Value.ToString();
+    }
+}

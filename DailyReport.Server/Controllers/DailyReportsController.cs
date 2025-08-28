@@ -172,11 +172,16 @@ namespace DailyReport.Server.Controllers
         }
 
         [HttpGet("paged")]
-        public async Task<ActionResult<PagedResult<AitdDailyReport.Share.DailyReport>>> GetDailyReportsPaged([FromQuery] int page = 1, [FromQuery] int pageSize = 10)
+        public async Task<ActionResult<PagedResult<AitdDailyReport.Share.DailyReport>>> GetDailyReportsPaged([FromQuery] int page = 1, [FromQuery] int pageSize = 10, [FromQuery] int employeeCode = 0)
         {
-            var query = _context.DailyReports.Include(d => d.WorkItems).OrderByDescending(r => r.Date).ThenByDescending(r => r.Id);
-            var total = await query.CountAsync();
-            var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+            var query = _context.DailyReports.AsQueryable();
+            if (employeeCode != 0)
+            {
+                query = query.Where(r => r.EmployeeCode == employeeCode);
+            }
+            var filteredQuery = query.Include(d => d.WorkItems).OrderByDescending(r => r.Date).ThenByDescending(r => r.Id);
+            var total = await filteredQuery.CountAsync();
+            var items = await filteredQuery.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
             return new PagedResult<AitdDailyReport.Share.DailyReport> { Items = items, TotalCount = total };
         }
 

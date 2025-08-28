@@ -179,9 +179,9 @@ namespace DailyReport.Server.Controllers
             {
                 query = query.Where(r => r.EmployeeCode == employeeCode);
             }
-            query = query.Include(d => d.WorkItems).OrderByDescending(r => r.Date).ThenByDescending(r => r.Id);
-            var total = await query.CountAsync();
-            var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+            var filteredQuery = query.Include(d => d.WorkItems).OrderByDescending(r => r.Date).ThenByDescending(r => r.Id);
+            var total = await filteredQuery.CountAsync();
+            var items = await filteredQuery.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
             return new PagedResult<AitdDailyReport.Share.DailyReport> { Items = items, TotalCount = total };
         }
 

@@ -21,6 +21,16 @@
     <RadzenButton Text="CSV出力" ButtonStyle="ButtonStyle.Info" Click="ExportCsv" Icon="download" Style="margin-left:10px;" />
 </RadzenFieldset>
 
+<RadzenFieldset Text="絞り込み表示（CSV出力とは無関係）" Style="margin-bottom:10px">
+    <RadzenDropDown @bind-Value="selectedEmployeeCode"
+                    Data="@employeeCodesForDropDown"
+                    TextProperty="Display"
+                    ValueProperty="EmployeeCode"
+                    Placeholder="社員コードを選択"
+                    Style="width:200px;margin-right:10px;"
+                    Change="OnEmployeeCodeChanged" />
+</RadzenFieldset>
+
 <RadzenDataGrid Data="@reports" TItem="DailyReport" Count="@totalCount" LoadData="@LoadReportsPaged" AllowPaging="true" PageSize="10">
     <Columns>
         <RadzenDataGridColumn TItem="DailyReport" Property="Date" Title="日付">
@@ -82,11 +92,18 @@ else if (reports.Count == 0)
     private DateTime? startDate = DateTime.Today.AddDays(-7);
     private DateTime? endDate = DateTime.Today.AddDays(-1);
     private List<EmployeeCodeOption> employeeCodeOptions = new();
+    private List<EmployeeCodeOption> employeeCodesForDropDown = new();
+    private int? selectedEmployeeCode = null;
 
     protected override async Task OnInitializedAsync()
     {
         await LoadReportsPaged(new Radzen.LoadDataArgs { Skip = 0, Top = 10 });
         employeeCodeOptions = await Http.GetFromJsonAsync<List<EmployeeCodeOption>>("api/EmployeeCodeOptions") ?? new();
+        employeeCodesForDropDown = new List<EmployeeCodeOption>
+        {
+            new EmployeeCodeOption { EmployeeCode = 0, Name = "（未選択）" }
+        };
+        employeeCodesForDropDown.AddRange(employeeCodeOptions);
     }
 
     private async Task LoadReportsPaged(Radzen.LoadDataArgs args)
@@ -95,8 +112,9 @@ else if (reports.Count == 0)
         int top = args.Top ?? 10;
         int page = (skip / top) + 1;
         int pageSize = top;
+        int employeeCode = selectedEmployeeCode ?? 0; // Default to 0 if not selected
         // API例: api/DailyReports/paged?page=1&pageSize=10
-        var url = $"api/DailyReports/paged?page={page}&pageSize={pageSize}";
+        var url = $"api/DailyReports/paged?page={page}&pageSize={pageSize}&employeeCode={employeeCode}";
         var result = await Http.GetFromJsonAsync<PagedResult<DailyReport>>(url);
         reports = result?.Items ?? new List<DailyReport>();
         totalCount = result?.TotalCount ?? 0;
@@ -157,5 +175,11 @@ else if (reports.Count == 0)
     {
         public List<T> Items { get; set; } = new();
         public int TotalCount { get; set; }
+    }
+
+    private async Task OnEmployeeCodeChanged(object value)
+    {
+        selectedEmployeeCode = value as int?;
+        await LoadReportsPaged(new Radzen.LoadDataArgs { Skip = 0, Top = 10 });
     }
 }

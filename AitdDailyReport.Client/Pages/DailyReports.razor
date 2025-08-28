@@ -179,7 +179,10 @@ else if (reports.Count == 0)
 
     private async Task OnEmployeeCodeChanged(object value)
     {
-        selectedEmployeeCode = value as int?;
+        if (value is int i)
+            selectedEmployeeCode = i;
+        else
+            selectedEmployeeCode = value as int?;
         await LoadReportsPaged(new Radzen.LoadDataArgs { Skip = 0, Top = 10 });
     }
 }

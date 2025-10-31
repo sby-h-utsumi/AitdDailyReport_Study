@@ -75,3 +75,17 @@
 code {
     color: #c02d76;
 }
+
+/* 背景色を黄色に設定 */
+html, body {
+    background-color: #FFF8DC !important; /* 薄い黄色（コーンシルク色） */
+}
+
+.main {
+    background-color: #FFF8DC !important;
+}
+
+/* コンテンツエリアも水色の背景 */
+.container-fluid, .container {
+    background-color: transparent;
+}

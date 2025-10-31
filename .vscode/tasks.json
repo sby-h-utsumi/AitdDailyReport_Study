@@ -1,0 +1,14 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "デバッグ実行（.NET）",
+			"type": "shell",
+			"command": "dotnet run --launch-profile Development",
+			"problemMatcher": [
+				"$msCompile"
+			],
+			"group": "build"
+		}
+	]
+}
